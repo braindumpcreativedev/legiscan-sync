@@ -28,7 +28,12 @@ const ALL_STATES = [
 ];
 const KEY = must("LEGISCAN_API_KEY");
 const SECRET = must("INGEST_SECRET");
-const API = must("NFRMD_API").replace(/\/$/, "");
+// The live server. A *.rork.live preview address has its own separate database the
+// app never reads, so a preview NFRMD_API is redirected here.
+const PRODUCTION_API = "https://informed-and-loud.rork.app";
+const RAW_API = must("NFRMD_API").replace(/\/$/, "");
+const API = /\.rork\.live$/i.test(new URL(RAW_API).host) ? PRODUCTION_API : RAW_API;
+if (API !== RAW_API) console.log(`NFRMD_API is a preview address; sending to ${API} instead`);
 const STATES = must("STATES").trim().toUpperCase() === "ALL"
   ? ALL_STATES
   : must("STATES").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
@@ -63,6 +68,11 @@ function must(name) {
 function loadMemo() {
   try {
     const m = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+    // "Already sent" only holds for the server it was sent to.
+    if (m.api !== API) {
+      console.log(`Target changed (${m.api ?? "unknown"} → ${API}): resending texts and roll calls`);
+      return { docs: {}, rollCalls: new Set(), nextState: m.nextState ?? null };
+    }
     return { docs: m.docs ?? {}, rollCalls: new Set(m.rollCalls ?? []), nextState: m.nextState ?? null };
   } catch {
     return { docs: {}, rollCalls: new Set(), nextState: null };
@@ -70,7 +80,7 @@ function loadMemo() {
 }
 
 function saveMemo() {
-  fs.writeFileSync(STATE_FILE, JSON.stringify({ docs: memo.docs, rollCalls: [...memo.rollCalls], nextState: memo.nextState }));
+  fs.writeFileSync(STATE_FILE, JSON.stringify({ api: API, docs: memo.docs, rollCalls: [...memo.rollCalls], nextState: memo.nextState }));
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
